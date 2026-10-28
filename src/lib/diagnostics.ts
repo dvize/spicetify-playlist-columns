@@ -1,34 +1,11 @@
 import { debugLog, getDiagnosticSnapshot, setDiagnosticSnapshot, type DiagnosticSnapshot } from "./debug";
+import { probeExtendedMetadata } from "./extended-metadata";
 import { ensureTrackMetadata, getTrackMeta } from "./metadata";
 import { getTrackUriFromRow } from "./tracklist";
-
-function hasProtobuf() {
-  return !!(globalThis as { protobuf?: { Root?: unknown } }).protobuf?.Root;
-}
 
 function hasAuthToken() {
   try {
     return !!Spicetify.Platform.AuthorizationAPI?.getState?.()?.token?.accessToken;
-  } catch {
-    return false;
-  }
-}
-
-function hasMetadataClient() {
-  try {
-    const chunk = (window as unknown as { webpackChunkclient_web: unknown[] }).webpackChunkclient_web;
-    if (!chunk) return false;
-    const req = chunk.push([[Symbol()], {}, (r: unknown) => r]) as { m: Record<string, unknown> };
-    return Object.values(req.m).some((m) => {
-      try {
-        const key = Object.keys(req.m).find((k) => req.m[k] === m);
-        if (!key) return false;
-        const mod = (req as unknown as (k: string) => Record<string, unknown>)(key);
-        return Object.values(mod).some((c) => (c as { SERVICE_ID?: string })?.SERVICE_ID === "spotify.mdata_esperanto.proto.MetadataService");
-      } catch {
-        return false;
-      }
-    });
   } catch {
     return false;
   }
@@ -49,9 +26,8 @@ export async function collectDiagnostics(tracklist?: Element | null): Promise<Di
     urisFound: uris.length,
     sampleUri: uris[0] || null,
     dataCells: root ? root.querySelectorAll(".ptc-data-cell").length : 0,
-    protobuf: hasProtobuf(),
     authToken: hasAuthToken(),
-    metadataClient: hasMetadataClient(),
+    extendedMetadata: uris[0] ? await probeExtendedMetadata(uris[0]) : false,
     graphqlGetTrack: !!Spicetify.GraphQL?.Definitions?.getTrack,
   };
 
@@ -98,9 +74,8 @@ export function summarizeBatch(
       urisFound: 0,
       sampleUri: null,
       dataCells: 0,
-      protobuf: hasProtobuf(),
       authToken: hasAuthToken(),
-      metadataClient: hasMetadataClient(),
+      extendedMetadata: false,
       graphqlGetTrack: !!Spicetify.GraphQL?.Definitions?.getTrack,
     }),
     batch: { requested, ...counts },

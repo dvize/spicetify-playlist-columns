@@ -38,8 +38,56 @@ export function shouldProcessPlaylistView() {
   return isPlaylistPage(getCurrentUri()) || hasTracklistView();
 }
 
+interface FiberLike {
+  memoizedProps?: unknown;
+  pendingProps?: unknown;
+  return?: FiberLike | null;
+}
+
+function isTrackUri(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (value.startsWith("spotify:track:") || value.startsWith("spotify:local:"))
+  );
+}
+
+function uriFromProps(props: unknown): string | null {
+  if (!props || typeof props !== "object") return null;
+  const record = props as Record<string, unknown>;
+  if (isTrackUri(record.uri)) return record.uri;
+  const item = record.item as { uri?: unknown } | undefined;
+  if (isTrackUri(item?.uri)) return item.uri;
+  const track = record.track as { uri?: unknown } | undefined;
+  if (isTrackUri(track?.uri)) return track.uri;
+  return null;
+}
+
+/**
+ * Spotify 1.3.x removed the `internal-track-link` anchor from track rows, so the
+ * track URI now only lives in a React ancestor's props (the row component gets
+ * `uri`, `contextUri`, `index`, …). Walk up the fiber return chain to find it.
+ */
+function getTrackUriFromFiber(row: Element) {
+  const rowObj = row as Record<string, unknown>;
+  const fiberKey = Object.keys(rowObj).find((key) => key.startsWith("__reactFiber"));
+  const fiber = fiberKey ? (rowObj[fiberKey] as FiberLike | undefined) : undefined;
+
+  let node: FiberLike | null | undefined = fiber;
+  for (let depth = 0; node && depth < 12; depth++) {
+    const uri = uriFromProps(node.memoizedProps) || uriFromProps(node.pendingProps);
+    if (uri) return uri;
+    node = node.return;
+  }
+  return null;
+}
+
 export function getTrackUriFromRow(row: Element) {
-  const link = row.querySelector('[data-testid="internal-track-link"]') as HTMLAnchorElement | null;
+  const fromFiber = getTrackUriFromFiber(row);
+  if (fromFiber) return fromFiber;
+
+  const link = row.querySelector(
+    '[data-testid="internal-track-link"], a[href*="/track/"], a[href*="spotify:track:"]'
+  ) as HTMLAnchorElement | null;
   if (link?.href) {
     const spotifyMatch = link.href.match(/spotify:track:([a-zA-Z0-9]+)/);
     if (spotifyMatch) return `spotify:track:${spotifyMatch[1]}`;

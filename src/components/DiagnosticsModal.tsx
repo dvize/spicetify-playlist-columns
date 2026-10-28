@@ -37,9 +37,9 @@ function DiagnosticsBody({ snapshot, log }: { snapshot: DiagnosticSnapshot | nul
           <div>Time</div><div>{snapshot.at}</div>
           <div>Rows / URIs / Cells</div><div>{snapshot.rows} / {snapshot.urisFound} / {snapshot.dataCells}</div>
           <div>Sample URI</div><div className="ptc-diag-mono">{snapshot.sampleUri || "—"}</div>
-          <div>protobuf</div><div>{yesNo(snapshot.protobuf)}</div>
+          <div>wire codec</div><div>{yesNo(true)}</div>
           <div>auth token</div><div>{yesNo(snapshot.authToken)}</div>
-          <div>MetadataService</div><div>{yesNo(snapshot.metadataClient)}</div>
+          <div>extended-metadata</div><div>{yesNo(snapshot.extendedMetadata)}</div>
           <div>GraphQL getTrack</div><div>{yesNo(snapshot.graphqlGetTrack)}</div>
           {snapshot.batch ? (
             <>

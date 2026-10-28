@@ -4,9 +4,8 @@ export interface DiagnosticSnapshot {
   urisFound: number;
   sampleUri: string | null;
   dataCells: number;
-  protobuf: boolean;
   authToken: boolean;
-  metadataClient: boolean;
+  extendedMetadata: boolean;
   graphqlGetTrack: boolean;
   batch?: {
     requested: number;
