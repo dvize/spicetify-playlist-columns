@@ -1,13 +1,12 @@
 import type { TrackMeta } from "./types";
 import { debugLog } from "./debug";
 import { summarizeBatch } from "./diagnostics";
-import { formatDjKey, fetchAudioFeatures } from "./dj-metadata";
+import { formatCamelotKey, fetchAudioFeatures } from "./dj-metadata";
 import {
   fetchGenresBatch,
   fetchPlayCountsBatch,
   fetchTrackMetadataBatch,
 } from "./extended-metadata";
-import { getSettings } from "./settings";
 
 const trackCache = new Map<string, TrackMeta>();
 
@@ -65,7 +64,7 @@ export function formatPlays(n: number | null | undefined) {
 
 export function formatGenre(genres: string[]) {
   if (!genres?.length) return "—";
-  return genres.slice(0, 2).join(", ");
+  return genres.join(", ");
 }
 
 export function getTrackMeta(uri: string) {
@@ -102,13 +101,11 @@ export async function ensureTrackMetadata(uris: string[]) {
   if (!trackUris.length) return;
 
   const trackIds = [...new Set(trackUris.map(trackIdFromUri).filter((id): id is string => Boolean(id)))];
-  const needDj = getSettings().columns.dj !== false;
-
   const [playCounts, genreMap, trackMetadata, audioFeatures] = await Promise.all([
     fetchPlayCountsBatch(trackUris),
     fetchGenresBatch(trackUris),
     fetchTrackMetadataBatch(trackUris),
-    needDj ? fetchAudioFeatures(trackIds) : Promise.resolve(new Map()),
+    fetchAudioFeatures(trackIds),
   ]);
 
   const missingPlays = trackUris.filter((u) => !playCounts.has(u));
@@ -132,7 +129,7 @@ export async function ensureTrackMetadata(uris: string[]) {
     const plays = playCounts.get(uri) ?? null;
     const genres = genreMap.get(uri) || [];
     const audio = audioFeatures.get(id);
-    const djKey = audio ? formatDjKey(audio.key ?? -1, audio.mode ?? -1) : null;
+    const djKey = audio ? formatCamelotKey(audio.key, audio.mode) : null;
     const djBpm = audio?.tempo ?? null;
 
     if (popularity != null || plays != null || genres.length > 0 || djBpm != null) filled++;

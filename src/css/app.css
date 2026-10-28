@@ -4,6 +4,27 @@
 [data-ptc-grid] .main-trackList-trackListRow,
 [data-ptc-grid] .main-trackList-trackListRowGrid {
   align-items: center;
+  column-gap: 14px;
+}
+
+[data-ptc-sort-column] {
+  cursor: pointer;
+  user-select: none;
+}
+
+[data-ptc-sort-column]:hover {
+  color: var(--spice-text, #fff);
+}
+
+[data-ptc-sort-column].ptc-native-sorted::after {
+  content: "▲";
+  margin-left: 5px;
+  font-size: 8px;
+  opacity: 0.7;
+}
+
+[data-ptc-sort-column].ptc-native-sorted[data-ptc-sort-dir="desc"]::after {
+  content: "▼";
 }
 
 .ptc-col-header {
@@ -309,3 +330,8 @@
   word-break: break-word;
 }
 
+
+.ptc-copy-changed {
+  border-color: var(--spice-button, #1ed760);
+  color: var(--spice-button, #1ed760);
+}

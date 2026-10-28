@@ -1,19 +1,13 @@
-import { getSettings } from "./settings";
-
 export interface DjAudioFeatures {
   tempo?: number;
   key?: number;
   mode?: number;
 }
 
-export function getKeyLabel(key: number, mode: number, camelot: boolean) {
-  const camelotKey =
-    key < 0 || mode < 0 ? "—" : `${((7 * key + [4, 7][mode]) % 12) + 1}${"AB"[mode]}`;
-  const standardKey =
-    key < 0 ? "—" : `${"C Db D Eb E F F♯ G Ab A Bb B".split(" ")[key]}${["m", "", "?"][mode] ?? ""}`;
-
-  if (camelot) return camelotKey;
-  return standardKey;
+/** Camelot notation only ("10A"), used for key sorting. */
+export function formatCamelotKey(key?: number, mode?: number) {
+  if (key == null || mode == null || key < 0 || mode < 0) return null;
+  return `${((7 * key + [4, 7][mode]) % 12) + 1}${"AB"[mode]}`;
 }
 
 export async function fetchAudioFeatures(ids: string[]) {
@@ -35,10 +29,4 @@ export async function fetchAudioFeatures(ids: string[]) {
     }
   }
   return results;
-}
-
-export function formatDjKey(key?: number, mode?: number) {
-  if (key == null || mode == null) return null;
-  const settings = getSettings();
-  return getKeyLabel(key, mode, settings.dj.camelot);
 }

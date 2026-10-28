@@ -40,24 +40,11 @@ export function SettingsModal({ initial, onSave, onClose }: Props) {
         </div>
 
         <div className="ptc-section">
-          <h3>DJ column</h3>
-          <p className="ptc-section-hint">Built-in key and BPM — disable the separate DJ Info extension to avoid conflicts.</p>
-          <label className="ptc-checkbox-row">
-            <input
-              type="checkbox"
-              checked={state.dj.camelot}
-              onChange={() => setState((s) => ({ ...s, dj: { ...s.dj, camelot: !s.dj.camelot } }))}
-            />
-            Camelot notation (3B, 8A, …)
-          </label>
-          <label className="ptc-checkbox-row">
-            <input
-              type="checkbox"
-              checked={state.dj.showBpm}
-              onChange={() => setState((s) => ({ ...s, dj: { ...s.dj, showBpm: !s.dj.showBpm } }))}
-            />
-            Show BPM
-          </label>
+          <h3>BPM / Key sorting</h3>
+          <p className="ptc-section-hint">
+            Spotify&rsquo;s BPM and Key columns are sortable: click <strong>Key</strong> to sort by key then BPM, click{" "}
+            <strong>BPM</strong> to sort by BPM then key. Clicking again flips the direction.
+          </p>
         </div>
 
         <div className="ptc-section">
@@ -89,7 +76,16 @@ export function SettingsModal({ initial, onSave, onClose }: Props) {
               }
             >
               <option value="">None</option>
-              {CUSTOM_COLUMNS.map((c) => (
+              {[
+                ...CUSTOM_COLUMNS.map((c) => ({ id: c.id as string, label: c.label })),
+                { id: "key", label: "Key" },
+                { id: "bpm", label: "BPM" },
+                { id: "title", label: "Title" },
+                { id: "artist", label: "Artist" },
+                { id: "album", label: "Album" },
+                { id: "dateAdded", label: "Date added" },
+                { id: "duration", label: "Duration" },
+              ].map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>

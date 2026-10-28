@@ -17,7 +17,6 @@ export function loadSettings(): PtcSettings {
       ...parsed,
       columns: { ...DEFAULT_SETTINGS.columns, ...parsed.columns },
       native: { ...DEFAULT_SETTINGS.native, ...parsed.native },
-      dj: { ...DEFAULT_SETTINGS.dj, ...parsed.dj },
       defaultSort: { ...DEFAULT_SETTINGS.defaultSort, ...parsed.defaultSort },
     };
   } catch {

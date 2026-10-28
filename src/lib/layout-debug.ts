@@ -1,4 +1,4 @@
-import { getGridTemplateForSlots, getInsertionAnchor, getNativeVisibleColumnCount, cellsImmediatelyBeforeAnchor, rowCellsAligned } from "./grid";
+import { getGridTemplate, getInsertionAnchor, getNativeVisibleColumnCount, cellsImmediatelyBeforeAnchor, rowCellsAligned } from "./grid";
 import { getDebugLog, debugLog } from "./debug";
 import { getVisibleCustomColumns, getTrackUriFromRow } from "./tracklist";
 import type { ColumnId } from "./types";
@@ -99,7 +99,7 @@ export function captureLayoutReport(tracklist: Element, trigger: string, sortAct
     visibleColumns: visibleIds,
     headerNativeCount: headerNative,
     headerSlots: slots,
-    headerGrid: header ? getGridTemplateForSlots(slots) : "",
+    headerGrid: getGridTemplate(tracklist) || "",
     rowCount: rows.length,
     brokenRows,
     samples,

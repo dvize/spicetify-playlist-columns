@@ -1,26 +1,71 @@
-/** Grid templates adapted from spicetify-dj-info (per-row layout). */
+/**
+ * Column layout.
+ *
+ * Spotify 1.3.x renders its own BPM / Key / Waveform columns in the tracklist,
+ * so widths are assigned per column identity instead of "N slots → template".
+ * Genre is deliberately the widest custom column so full genre lists fit.
+ */
 
-const TEMPLATES: Record<number, string> = {
-  4: "[index] 16px [first] 4fr [var1] 2fr [last] minmax(120px,1fr)",
-  5: "[index] 16px [first] 6fr [var1] 4fr [var2] 3fr [last] minmax(120px,1fr)",
-  6: "[index] 16px [first] 6fr [var1] 4fr [var2] 2.5fr [var3] 3fr [last] minmax(120px,1fr)",
-  7: "[index] 16px [first] 6fr [var1] 3fr [var2] 2fr [var3] 2.5fr [var4] 3fr [last] minmax(120px,1fr)",
-  8: "[index] 16px [first] 6fr [var1] 1.2fr [var2] 1fr [var3] 2fr [var4] 2.5fr [var5] 3fr [last] minmax(120px,1fr)",
-  9: "[index] 16px [first] 6fr [var1] 1.2fr [var2] 1fr [var3] 2fr [var4] 2fr [var5] 2fr [var6] 3fr [last] minmax(120px,1fr)",
-  10: "[index] 16px [first] 6fr [var1] 1.2fr [var2] 1fr [var3] 1.5fr [var4] 1.5fr [var5] 2fr [var6] 2fr [var7] 3fr [last] minmax(120px,1fr)",
-  11: "[index] 16px [first] 6fr [var1] 1fr [var2] 1fr [var3] 1.5fr [var4] 1.5fr [var5] 1.5fr [var6] 2fr [var7] 2fr [var8] 3fr [last] minmax(120px,1fr)",
-  12: "[index] 16px [first] 5fr [var1] 1fr [var2] 1fr [var3] 1.2fr [var4] 1.2fr [var5] 1.5fr [var6] 1.5fr [var7] 2fr [var8] 2fr [var9] 3fr [last] minmax(120px,1fr)",
+const DEFAULT_VARIABLE = "minmax(90px, 1fr)";
+
+const WIDTHS: Record<string, string> = {
+  index: "16px",
+  title: "minmax(190px, 4fr)",
+  album: "minmax(120px, 1.5fr)",
+  artist: "minmax(110px, 1.3fr)",
+  dateAdded: "minmax(96px, 1fr)",
+  bpm: "68px",
+  key: "82px",
+  waveform: "minmax(128px, 1.7fr)",
+  genre: "minmax(190px, 3.6fr)",
+  popularity: "92px",
+  plays: "92px",
+  duration: "minmax(120px, 1fr)",
 };
 
-export function getGridTemplateForSlots(slots: number) {
-  if (TEMPLATES[slots]) return TEMPLATES[slots];
-  if (slots < 4) return TEMPLATES[4];
-  let template = "[index] 16px [first] 5fr ";
-  for (let i = 1; i < slots - 2; i++) {
-    template += `[var${i}] 2fr `;
+export function classifyHeaderCell(el: Element) {
+  if (el.classList.contains("ptc-header-cell")) {
+    return el.querySelector(".ptc-col-header")?.getAttribute("data-ptc-column") || "custom";
   }
-  template += "[last] minmax(120px,1fr)";
-  return template;
+  if (el.classList.contains("main-trackList-rowSectionIndex")) return "index";
+  if (el.classList.contains("main-trackList-rowSectionStart")) return "title";
+  if (el.classList.contains("main-trackList-rowSectionEnd")) return "duration";
+
+  const text = (el.textContent || "").trim().toLowerCase();
+  if (text === "bpm") return "bpm";
+  if (text === "key") return "key";
+  if (text.includes("waveform")) return "waveform";
+  if (text.includes("date add") || text === "added") return "dateAdded";
+  if (text.includes("album")) return "album";
+  if (text.includes("artist")) return "artist";
+  return "variable";
+}
+
+function isVisibleColumn(el: Element) {
+  if (el.classList.contains("ptc-native-hidden")) return false;
+  if (!el.matches('[role="columnheader"]')) return false;
+  return window.getComputedStyle(el).display !== "none";
+}
+
+/** Build `grid-template-columns` from the header row's real column order. */
+export function getGridTemplate(tracklist: Element) {
+  const header = tracklist.querySelector(".main-trackList-trackListHeaderRow");
+  if (!header) return null;
+  const columns = Array.from(header.children).filter(isVisibleColumn);
+  if (!columns.length) return null;
+
+  let variable = 0;
+  return columns
+    .map((el, index) => {
+      const kind = classifyHeaderCell(el);
+      const width = WIDTHS[kind] || DEFAULT_VARIABLE;
+      if (index === 0) return `[index] ${width}`;
+      if (kind === "title") return `[first] ${width}`;
+      if (index === columns.length - 1) return `[last] ${width}`;
+      variable += 1;
+      return `[var${variable}] ${width}`;
+    })
+    .join(" ");
 }
 
 function isPtcOrExternalDj(el: Element) {
@@ -58,22 +103,6 @@ export function getNativeVisibleColumnCount(row: Element) {
 /** Custom cells always sit immediately before rowSectionEnd. */
 export function getInsertionAnchor(row: Element) {
   return row.querySelector(":scope > .main-trackList-rowSectionEnd");
-}
-
-export function applyRowGrid(row: Element, customColumnCount: number, fixedSlots?: number) {
-  if (customColumnCount <= 0 && !fixedSlots) {
-    row.style.removeProperty("grid-template-columns");
-    return;
-  }
-  const slots = fixedSlots ?? getNativeVisibleColumnCount(row) + customColumnCount;
-  const template = getGridTemplateForSlots(slots);
-  row.style.setProperty("grid-template-columns", template);
-}
-
-export function getTracklistGridSlots(root: Element, customColumnCount: number) {
-  const header = root.querySelector(".main-trackList-trackListHeaderRow");
-  if (!header) return customColumnCount + 4;
-  return getNativeVisibleColumnCount(header) + customColumnCount;
 }
 
 export function cellsImmediatelyBeforeAnchor(row: Element, anchor: Element | null) {

@@ -4,7 +4,6 @@ export const SETTINGS_KEY = "ptc:settings";
 export const SORT_KEY_PREFIX = "ptc:sort:";
 
 export const CUSTOM_COLUMNS: { id: ColumnId; label: string }[] = [
-  { id: "dj", label: "DJ" },
   { id: "genre", label: "Genre" },
   { id: "popularity", label: "Popularity" },
   { id: "plays", label: "Plays" },
@@ -17,14 +16,12 @@ export const NATIVE_COLUMN_MAP: Record<NativeColumnKey, string[]> = {
 };
 
 export const DEFAULT_SETTINGS: PtcSettings = {
-  columns: { dj: true, genre: true, popularity: true, plays: true },
+  columns: { genre: true, popularity: true, plays: true },
   native: { artist: true, album: true, dateAdded: true },
-  dj: { camelot: true, showBpm: true },
   defaultSort: { column: null, direction: "desc" },
 };
 
 export const SORT_LABELS: Record<SortColumn, string> = {
-  dj: "DJ",
   genre: "Genre",
   popularity: "Popularity",
   plays: "Plays",
@@ -32,6 +29,8 @@ export const SORT_LABELS: Record<SortColumn, string> = {
   artist: "Artist",
   album: "Album",
   duration: "Duration",
+  bpm: "BPM",
+  key: "Key",
   dateAdded: "Date added",
 };
 

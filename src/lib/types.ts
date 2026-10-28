@@ -1,6 +1,6 @@
-export type ColumnId = "dj" | "genre" | "popularity" | "plays";
+export type ColumnId = "genre" | "popularity" | "plays";
 export type NativeColumnKey = "artist" | "album" | "dateAdded";
-export type SortColumn = ColumnId | NativeColumnKey | "title" | "duration";
+export type SortColumn = ColumnId | NativeColumnKey | "title" | "duration" | "bpm" | "key";
 export type SortDirection = "asc" | "desc";
 
 export interface SortState {
@@ -11,7 +11,6 @@ export interface SortState {
 export interface PtcSettings {
   columns: Record<ColumnId, boolean>;
   native: Record<NativeColumnKey, boolean>;
-  dj: { camelot: boolean; showBpm: boolean };
   defaultSort: { column: SortColumn | null; direction: SortDirection };
 }
 

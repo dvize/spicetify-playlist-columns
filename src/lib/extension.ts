@@ -25,6 +25,12 @@ import {
   verifyPlaylistOrderWithRetry,
 } from "./playlist-sort";
 import { getSettings, saveSettings } from "./settings";
+import {
+  checkCopyState,
+  createLocalCopy,
+  getCopyRecord,
+  restoreCopyFromSource,
+} from "./local-copy";
 import type { ColumnId, SortColumn, SortDirection, SortState, TrackMeta } from "./types";
 import {
   applyNativeColumnVisibility,
@@ -65,12 +71,30 @@ export class PlaylistColumnsExtension {
     console.log("[Playlist Columns] Extension loaded");
   }
 
+  private camelotRank(meta: TrackMeta | undefined) {
+    const key = meta?.djKey;
+    if (!key) return null;
+    const match = key.match(/^(\d{1,2})([AB])$/);
+    if (!match) return null;
+    return Number(match[1]) * 10 + (match[2] === "B" ? 1 : 0);
+  }
+
   private getSortValue(meta: TrackMeta | undefined, column: SortColumn, item?: PlaylistTrackItem, row?: Element) {
     switch (column) {
       case "genre":
         return (meta?.genres || []).join(", ").toLowerCase() || "";
-      case "dj":
-        return meta?.djBpm ?? -1;
+      case "key": {
+        // Key asc, then BPM asc (descending reverses both).
+        const rank = this.camelotRank(meta);
+        const bpm = meta?.djBpm ?? 999;
+        return rank == null ? 90_000_000 + bpm : rank * 10_000 + bpm;
+      }
+      case "bpm": {
+        // BPM asc, then key asc (descending reverses both).
+        const rank = this.camelotRank(meta);
+        const bpm = meta?.djBpm;
+        return bpm == null ? 90_000_000 : Math.round(bpm) * 1_000 + (rank ?? 0);
+      }
       case "popularity":
         return meta?.popularity ?? -1;
       case "plays":
@@ -141,6 +165,20 @@ export class PlaylistColumnsExtension {
   }
 
   private cycleSort = (columnId: SortColumn) => {
+    // Key/BPM start ascending (DJ convention), other columns start descending.
+    if (columnId === "key" || columnId === "bpm") {
+      if (!this.currentSort || this.currentSort.column !== columnId) {
+        void this.applySort(columnId, "asc");
+        return;
+      }
+      if (this.currentSort.direction === "asc") {
+        void this.applySort(columnId, "desc");
+        return;
+      }
+      void this.applySort(null);
+      return;
+    }
+
     if (!this.currentSort || this.currentSort.column !== columnId) {
       void this.applySort(columnId, "desc");
       return;
@@ -276,6 +314,14 @@ export class PlaylistColumnsExtension {
         indicator.textContent =
           this.currentSort?.column === col ? (this.currentSort.direction === "asc" ? "▲" : "▼") : "";
       }
+    });
+
+    tracklist.querySelectorAll("[data-ptc-sort-column]").forEach((el) => {
+      const col = (el as HTMLElement).dataset.ptcSortColumn;
+      const active = this.currentSort?.column === col;
+      el.classList.toggle("ptc-native-sorted", active);
+      if (active) (el as HTMLElement).dataset.ptcSortDir = this.currentSort?.direction || "";
+      else delete (el as HTMLElement).dataset.ptcSortDir;
     });
   }
 
@@ -585,6 +631,126 @@ export class PlaylistColumnsExtension {
     }
 
     this.updateSortPill();
+    void this.updateCopyControls();
+  }
+
+  private toolbarButton(text: string, title: string) {
+    const btn = document.createElement("button");
+    btn.className = "ptc-toolbar-btn ptc-copy-btn";
+    btn.type = "button";
+    btn.textContent = text;
+    btn.title = title;
+    return btn;
+  }
+
+  private copyCheckToken = 0;
+  private restoreArmed: { uri: string; until: number } | null = null;
+
+  private async updateCopyControls() {
+    const bar =
+      document.querySelector(".main-actionBar-ActionBar") ||
+      document.querySelector('[data-testid="action-bar"]') ||
+      document.querySelector(".main-topBar-topbarContent");
+    if (!bar) return;
+
+    bar.querySelectorAll(".ptc-copy-btn").forEach((el) => el.remove());
+    const uri = this.currentPlaylistUri || getCurrentUri();
+    if (!uri?.startsWith("spotify:playlist:")) return;
+
+    const record = getCopyRecord(uri);
+    if (record) {
+      const btn = this.toolbarButton(
+        "Restore source",
+        `Rewrite this local copy in the order of "${record.sourceName}"`
+      );
+      btn.addEventListener("click", () => void this.restoreCopy(uri, btn));
+      bar.appendChild(btn);
+
+      const token = ++this.copyCheckToken;
+      void checkCopyState(uri).then((state) => {
+        if (!state || token !== this.copyCheckToken) return;
+        if (state.changed) {
+          btn.textContent = `Update from source (${state.sourceCount})`;
+          btn.classList.add("ptc-copy-changed");
+          btn.title = `"${record.sourceName}" changed on Spotify — click to rewrite this copy in the new source order`;
+        }
+      });
+      return;
+    }
+
+    const check = await canReorderPlaylist(uri);
+    if (check.allowed) return;
+
+    const btn = this.toolbarButton(
+      "Make local copy",
+      "Copy this playlist into your library so it can be sorted, keeping a link to the original"
+    );
+    btn.addEventListener("click", () => void this.createCopy(uri, btn));
+    bar.appendChild(btn);
+  }
+
+  private async createCopy(uri: string, btn: HTMLButtonElement) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = "Copying…";
+    try {
+      const result = await createLocalCopy(uri);
+      if (!result) {
+        btn.textContent = "Make local copy";
+        Spicetify.showNotification("Playlist Columns: could not create a local copy", true, 5000);
+        return;
+      }
+      Spicetify.showNotification(`Local copy ready — ${result.count} tracks`, false, 4000);
+      const id = result.copyUri.split(":")[2];
+      if (id) Spicetify.Platform.History.push(`/playlist/${id}`);
+    } catch (e) {
+      console.warn("[Playlist Columns] local copy failed", e);
+      Spicetify.showNotification("Playlist Columns: local copy failed", true, 5000);
+      btn.textContent = "Make local copy";
+    } finally {
+      btn.disabled = false;
+      btn.remove();
+    }
+  }
+
+  private async restoreCopy(uri: string, btn: HTMLButtonElement) {
+    const armed = this.restoreArmed;
+    if (!armed || armed.uri !== uri || Date.now() > armed.until) {
+      this.restoreArmed = { uri, until: Date.now() + 6000 };
+      btn.dataset.label = btn.textContent || "Restore source";
+      btn.textContent = "Click again to restore";
+      window.setTimeout(() => {
+        if (this.restoreArmed?.uri === uri && Date.now() >= this.restoreArmed.until) {
+          this.restoreArmed = null;
+          btn.textContent = btn.dataset.label || "Restore source";
+        }
+      }, 6200);
+      return;
+    }
+
+    this.restoreArmed = null;
+    btn.disabled = true;
+    btn.textContent = "Restoring…";
+    try {
+      const result = await restoreCopyFromSource(uri);
+      if (!result) {
+        Spicetify.showNotification("Playlist Columns: source playlist unavailable", true, 5000);
+        btn.textContent = btn.dataset.label || "Restore source";
+        return;
+      }
+      Spicetify.showNotification(`Restored ${result.count} tracks from the source playlist`, false, 4000);
+      btn.classList.remove("ptc-copy-changed");
+      btn.textContent = "Restore source";
+      this.playlistTracks.delete(uri);
+      this.lastGridKey = "";
+      await this.refreshAllTracklists("copy-restore");
+    } catch (e) {
+      console.warn("[Playlist Columns] restore failed", e);
+      Spicetify.showNotification("Playlist Columns: restore failed", true, 5000);
+      btn.textContent = btn.dataset.label || "Restore source";
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   private openDiagnosticsModal() {
@@ -616,8 +782,8 @@ export class PlaylistColumnsExtension {
         onSave: (next) => {
           saveSettings(next);
           const sortedCol = this.currentSort?.column;
-          if (sortedCol && (sortedCol === "genre" || sortedCol === "popularity" || sortedCol === "plays" || sortedCol === "dj")) {
-            if (next.columns[sortedCol as ColumnId] === false) void this.applySort(null);
+          if (sortedCol === "genre" || sortedCol === "popularity" || sortedCol === "plays") {
+            if (next.columns[sortedCol] === false) void this.applySort(null);
           }
           this.refreshAllTracklists();
         },
@@ -701,7 +867,11 @@ export class PlaylistColumnsExtension {
   private watchNavigation() {
     const check = () => void this.onPlaylistChange();
     Spicetify.Platform.History?.listen?.(check);
-    setInterval(check, 1000);
+    setInterval(() => {
+      check();
+      // React re-renders the action bar on navigation and drops injected buttons.
+      if (!document.getElementById("ptc-toolbar-btn")) this.injectToolbar();
+    }, 1000);
   }
 }
 

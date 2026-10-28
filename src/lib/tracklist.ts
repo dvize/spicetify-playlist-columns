@@ -1,8 +1,8 @@
 import { CUSTOM_COLUMNS, NATIVE_COLUMN_MAP } from "./constants";
-import { getGridTemplateForSlots, getInsertionAnchor, getTracklistGridSlots, cellsImmediatelyBeforeAnchor, rowCellsAligned } from "./grid";
+import { getGridTemplate, getInsertionAnchor, cellsImmediatelyBeforeAnchor, rowCellsAligned } from "./grid";
 import { formatGenre, formatPlays, ensureTrackMetadata, getTrackMeta } from "./metadata";
 import { getSettings } from "./settings";
-import type { ColumnId, NativeColumnKey, SortColumn, TrackMeta } from "./types";
+import type { ColumnId, NativeColumnKey, SortColumn } from "./types";
 
 export function getCurrentUri() {
   const path = Spicetify.Platform.History.location?.pathname;
@@ -241,12 +241,12 @@ function insertCustomCellsBeforeAnchor(row: Element, visible: { id: ColumnId }[]
   }
 }
 
-function applyUnifiedGrid(row: Element, slots: number) {
-  if (slots <= 0) {
+function applyUnifiedGrid(row: Element, template: string | null) {
+  if (!template) {
     row.style.removeProperty("grid-template-columns");
     return;
   }
-  row.style.setProperty("grid-template-columns", getGridTemplateForSlots(slots));
+  row.style.setProperty("grid-template-columns", template);
 }
 
 export function ensureCustomDataCells(tracklist: Element) {
@@ -256,17 +256,22 @@ export function ensureCustomDataCells(tracklist: Element) {
 
   removeExternalDjInfo(root);
 
-  const slots = getTracklistGridSlots(root, visible.length);
   const headerRow = root.querySelector(".main-trackList-trackListHeaderRow");
-  if (headerRow) applyUnifiedGrid(headerRow, slots);
+  const template = getGridTemplate(root);
+  if (headerRow) {
+    headerRow.querySelectorAll(".ptc-skeleton-cell").forEach((el) => el.remove());
+    applyUnifiedGrid(headerRow, template);
+  }
 
   root.querySelectorAll(".main-trackList-trackListRow").forEach((row) => {
     insertCustomCellsBeforeAnchor(row, visible);
-    applyUnifiedGrid(row, slots);
+    applyUnifiedGrid(row, template);
   });
 
   root
-    .querySelectorAll(".main-trackList-trackListRowGrid:not(.main-trackList-trackListRow)")
+    .querySelectorAll(
+      ".main-trackList-trackListRowGrid:not(.main-trackList-trackListRow):not(.main-trackList-trackListHeaderRow)"
+    )
     .forEach((skeleton) => {
       const anchor = getInsertionAnchor(skeleton);
       if (!anchor) return;
@@ -285,7 +290,7 @@ export function ensureCustomDataCells(tracklist: Element) {
         cells.push(cell);
       }
       for (const cell of cells) skeleton.insertBefore(cell, anchor);
-      applyUnifiedGrid(skeleton, slots);
+      applyUnifiedGrid(skeleton, template);
     });
 }
 
@@ -294,11 +299,10 @@ export function processSingleRow(row: Element, tracklist: Element) {
   if (!visible.length) return false;
 
   const root = getTracklistEl(tracklist);
-  const slots = getTracklistGridSlots(root, visible.length);
   const visibleIds = visible.map((c) => c.id);
 
   insertCustomCellsBeforeAnchor(row, visible);
-  applyUnifiedGrid(row, slots);
+  applyUnifiedGrid(row, getGridTemplate(root));
 
   const check = rowCellsAligned(row, visibleIds);
   return !check.broken;
@@ -359,37 +363,6 @@ export function updateGridStyle(tracklist: Element) {
   applyTracklistLayout(tracklist);
 }
 
-function renderDjCell(cell: HTMLElement, meta: TrackMeta) {
-  const settings = getSettings();
-  cell.innerHTML = "";
-  const wrap = document.createElement("div");
-  wrap.className = "ptc-dj-cell";
-
-  if (meta.djKey) {
-    const tag = document.createElement("span");
-    tag.className = "ptc-dj-key";
-    tag.textContent = meta.djKey;
-    if (settings.dj.camelot) {
-      const match = meta.djKey.match(/(\d+[AB])/);
-      if (match) tag.classList.add(`ptc-camelot-${match[1]}`);
-    }
-    wrap.appendChild(tag);
-  }
-
-  if (settings.dj.showBpm && meta.djBpm != null) {
-    const bpm = document.createElement("span");
-    bpm.className = "ptc-dj-bpm";
-    bpm.textContent = `${Math.round(meta.djBpm)} bpm`;
-    wrap.appendChild(bpm);
-  }
-
-  if (!wrap.childElementCount) {
-    wrap.textContent = "—";
-  }
-
-  cell.appendChild(wrap);
-}
-
 export function createHeaderButton(label: string, columnId: ColumnId, onSort: (col: SortColumn) => void) {
   const btn = document.createElement("button");
   btn.className = "ptc-col-header";
@@ -415,21 +388,33 @@ export function wireNativeHeaderSorting(tracklist: Element, onSort: (col: SortCo
   if (!header) return;
   header.querySelectorAll('[role="columnheader"]').forEach((el) => {
     if (el.classList.contains("ptc-header-cell") || el.classList.contains("ptc-native-hidden")) return;
-    const text = (el.textContent || "").toLowerCase();
+    const text = (el.textContent || "").trim().toLowerCase();
     let col: SortColumn | null = null;
-    if (text.includes("title") || el.getAttribute("aria-colindex") === "2") col = "title";
+    if (text === "bpm") col = "bpm";
+    else if (text === "key") col = "key";
+    else if (text.includes("title") || el.getAttribute("aria-colindex") === "2") col = "title";
     else if (headerMatchesNativeType(text, "artist")) col = "artist";
     else if (headerMatchesNativeType(text, "album")) col = "album";
     else if (headerMatchesNativeType(text, "dateAdded")) col = "dateAdded";
     else if (el.classList.contains("main-trackList-rowSectionEnd") || text.includes(":")) col = "duration";
     if (!col || (el as HTMLElement).dataset.ptcWired) return;
-    (el as HTMLElement).dataset.ptcWired = "1";
-    (el as HTMLElement).style.cursor = "pointer";
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      onSort(col!);
-    });
+    const htmlEl = el as HTMLElement;
+    htmlEl.dataset.ptcWired = "1";
+    htmlEl.dataset.ptcSortColumn = col;
+    htmlEl.style.cursor = "pointer";
+    htmlEl.title = `Sort playlist by ${col === "bpm" ? "BPM" : col === "key" ? "Key" : col}`;
+    // Capture phase + stopImmediatePropagation so Spotify's own header sort
+    // never runs and fights the playlist reorder.
+    el.addEventListener(
+      "click",
+      (e) => {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        onSort(col!);
+      },
+      true
+    );
   });
 }
 
@@ -447,12 +432,10 @@ function fillOneRow(row: Element) {
   row.querySelectorAll(".ptc-data-cell").forEach((cell) => {
     const col = (cell as HTMLElement).dataset.ptcColumn;
     const span = cell.querySelector("span");
-    if (!span && col !== "dj") return;
-    if (col === "dj") {
-      renderDjCell(cell as HTMLElement, meta);
-    } else if (col === "genre") span!.textContent = formatGenre(meta.genres);
-    else if (col === "popularity") span!.textContent = meta.popularity != null ? String(meta.popularity) : "—";
-    else if (col === "plays") span!.textContent = formatPlays(meta.plays);
+    if (!span) return;
+    if (col === "genre") span.textContent = formatGenre(meta.genres);
+    else if (col === "popularity") span.textContent = meta.popularity != null ? String(meta.popularity) : "—";
+    else if (col === "plays") span.textContent = formatPlays(meta.plays);
   });
   if (meta.complete) {
     htmlRow.dataset.ptcFilled = uri;
