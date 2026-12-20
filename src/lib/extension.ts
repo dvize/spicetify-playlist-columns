@@ -795,7 +795,7 @@ export class PlaylistColumnsExtension {
     btn.disabled = true;
     btn.textContent = "Copying…";
     try {
-      const result = await createLocalCopy(uri);
+      const result = await createLocalCopy(uri, { filterActive: this.filterStates.has(uri) });
       if (!result) {
         btn.textContent = "Make local copy";
         Spicetify.showNotification(

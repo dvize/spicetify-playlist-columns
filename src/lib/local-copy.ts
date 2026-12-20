@@ -117,8 +117,17 @@ export interface CreatedCopy {
   count: number;
 }
 
-export async function createLocalCopy(sourceUri: string): Promise<CreatedCopy | null> {
-  const existing = getCopyForSource(sourceUri);
+export async function createLocalCopy(
+  sourceUri: string,
+  opts?: { filterActive?: boolean }
+): Promise<CreatedCopy | null> {
+  const [sourceName, uris] = await Promise.all([getPlaylistName(sourceUri), fetchSourceViewUris(sourceUri)]);
+  if (!uris.length) return null;
+
+  const fingerprint = fingerprintUris(uris);
+  const existing = opts?.filterActive
+    ? getLocalCopies().find((r) => r.sourceUri === sourceUri && r.fingerprint === fingerprint)
+    : getCopyForSource(sourceUri);
   if (existing) {
     try {
       await Spicetify.Platform.PlaylistAPI.getMetadata(existing.copyUri);
@@ -127,9 +136,6 @@ export async function createLocalCopy(sourceUri: string): Promise<CreatedCopy | 
       saveLocalCopies(getLocalCopies().filter((r) => r.copyUri !== existing.copyUri));
     }
   }
-
-  const [sourceName, uris] = await Promise.all([getPlaylistName(sourceUri), fetchSourceViewUris(sourceUri)]);
-  if (!uris.length) return null;
 
   const copyUri = (await Spicetify.Platform.RootlistAPI.createPlaylist(`${sourceName} (local copy)`, {})) as
     | string
@@ -147,7 +153,7 @@ export async function createLocalCopy(sourceUri: string): Promise<CreatedCopy | 
     copyUri,
     sourceUri,
     sourceName,
-    fingerprint: fingerprintUris(uris),
+    fingerprint,
     createdAt: Date.now(),
   });
 
