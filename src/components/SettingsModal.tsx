@@ -20,8 +20,8 @@ export function SettingsModal({ initial, onSave, onClose }: Props) {
       <div className="ptc-modal" onClick={(e) => e.stopPropagation()}>
         <h2>Playlist Columns</h2>
         <p>
-          Choose visible columns and default sort. Sorting reorders the playlist (restorable via the sort pill) without
-          leaving the page.
+          Choose visible columns and default sort. Sorting reorders owned playlists; editorial/non-editable playlists sort the
+          view only.
         </p>
 
         <div className="ptc-section">

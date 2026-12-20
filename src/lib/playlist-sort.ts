@@ -1,4 +1,5 @@
 import { debugLog } from "./debug";
+import { fetchRawPlaylistContents } from "./view-sort";
 import { logSortTrace, mismatchInfo, summarizeUidOrder } from "./sort-debug";
 import type { SortColumn, SortDirection, TrackMeta } from "./types";
 
@@ -262,7 +263,7 @@ export async function settleAfterMove(ms = MOVE_SETTLE_MS) {
 }
 
 export async function fetchPlaylistItems(playlistUri: string): Promise<PlaylistTrackItem[]> {
-  const res = await Spicetify.Platform.PlaylistAPI.getContents(playlistUri);
+  const res = await fetchRawPlaylistContents(playlistUri);
   const items = (res?.items || []) as PlaylistTrackItem[];
   return items.filter((i) => i.uri?.startsWith("spotify:track:") || i.uri?.startsWith("spotify:local:"));
 }

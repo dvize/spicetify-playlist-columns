@@ -383,7 +383,11 @@ export function createHeaderButton(label: string, columnId: ColumnId, onSort: (c
   return btn;
 }
 
-export function wireNativeHeaderSorting(tracklist: Element, onSort: (col: SortColumn) => void) {
+export function wireNativeHeaderSorting(
+  tracklist: Element,
+  onSort: (col: SortColumn) => void,
+  shouldPassThrough?: (el: Element) => boolean
+) {
   const header = tracklist.querySelector(".main-trackList-trackListHeaderRow");
   if (!header) return;
   header.querySelectorAll('[role="columnheader"]').forEach((el) => {
@@ -404,10 +408,12 @@ export function wireNativeHeaderSorting(tracklist: Element, onSort: (col: SortCo
     htmlEl.style.cursor = "pointer";
     htmlEl.title = `Sort playlist by ${col === "bpm" ? "BPM" : col === "key" ? "Key" : col}`;
     // Capture phase + stopImmediatePropagation so Spotify's own header sort
-    // never runs and fights the playlist reorder.
+    // never runs and fights the playlist reorder. On non-editable playlists,
+    // let native-sortable headers through so Spotify's view-only sort works.
     el.addEventListener(
       "click",
       (e) => {
+        if (shouldPassThrough?.(el)) return;
         e.stopPropagation();
         e.stopImmediatePropagation();
         e.preventDefault();

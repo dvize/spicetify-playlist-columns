@@ -6,6 +6,8 @@
  * you when Spotify changed the original and rewrite the copy back to it.
  */
 
+import { fetchRawPlaylistContents } from "./view-sort";
+
 const COPIES_KEY = "ptc:local-copies";
 const PAGE = 100;
 
@@ -69,7 +71,7 @@ async function fetchPlaylistItems(uri: string): Promise<PlaylistItem[]> {
   let total = Number.POSITIVE_INFINITY;
 
   while (items.length < total) {
-    const page = await Spicetify.Platform.PlaylistAPI.getContents(uri, { limit: PAGE, offset });
+    const page = await fetchRawPlaylistContents(uri, { limit: PAGE, offset });
     const batch = (page?.items || []) as PlaylistItem[];
     total = page?.totalLength ?? items.length + batch.length;
     if (!batch.length) break;

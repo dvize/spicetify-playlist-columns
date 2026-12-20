@@ -335,3 +335,87 @@
   border-color: var(--spice-button, #1ed760);
   color: var(--spice-button, #1ed760);
 }
+
+.ptc-filter-active {
+  background: rgba(30, 215, 96, 0.14);
+  border-color: var(--spice-button, #1ed760);
+  color: var(--spice-button, #1ed760);
+}
+
+.ptc-filter-active:hover {
+  background: rgba(30, 215, 96, 0.22);
+  border-color: var(--spice-button, #1ed760);
+}
+
+.ptc-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ptc-range-row input,
+.ptc-filter-text-row input {
+  background: #3e3e3e;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #fff;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.ptc-range-row input:focus,
+.ptc-filter-text-row input:focus {
+  border-color: var(--spice-button, #1ed760);
+  outline: none;
+}
+
+.ptc-range-row span {
+  color: #b3b3b3;
+  font-size: 0.8125rem;
+}
+
+.ptc-filter-text-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ptc-filter-text-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #b3b3b3;
+  font-size: 0.8125rem;
+}
+
+.ptc-key-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ptc-key-chip {
+  align-items: center;
+  background: #3e3e3e;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #ddd;
+  cursor: pointer;
+  display: flex;
+  font-size: 0.75rem;
+  font-weight: 600;
+  justify-content: center;
+  padding: 5px 0;
+  user-select: none;
+}
+
+.ptc-key-chip input {
+  display: none;
+}
+
+.ptc-key-chip.ptc-key-chip-selected {
+  background: rgba(30, 215, 96, 0.2);
+  border-color: var(--spice-button, #1ed760);
+  color: var(--spice-button, #1ed760);
+}

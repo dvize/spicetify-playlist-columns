@@ -1,8 +1,10 @@
 # spicetify-playlist-columns
 
-A [Spicetify](https://spicetify.app/) extension that adds **Genre**, **Popularity**, and **Plays** columns to playlist views. Toggle which columns are visible, click headers to sort, and restore the original order.
+A [Spicetify](https://spicetify.app/) extension that adds **Genre**, **Popularity**, and **Plays** columns to playlist views. Toggle which columns are visible, click headers to sort, filter the view (BPM range, Camelot key, popularity, plays, genre/text), and restore the original order.
 
-**Sorting owned playlists rewrites track order** (clear + re-add via Spotify’s internal API). Order persists after you leave the playlist. **Date added** is reset for those tracks. Spotify **editorial** playlists (`37i9dQZF1…`) cannot be reordered and show a clear message instead.
+**Filter Playlist View** shows only matching tracks without modifying the playlist. Combine any criteria (e.g. BPM 120–130 + popularity ≥ 100) and sort the filtered view. Play counts accept shorthand like `500K`, `1M`, `1.5B`. Popularity is uncapped (Spotify values can exceed 100, up to ~160+).
+
+**Sorting owned playlists rewrites track order** (clear + re-add via Spotify’s internal API). Order persists after you leave the playlist. **Date added** is reset for those tracks. On Spotify **editorial** (`37i9dQZF1…`) or non-editable playlists, every column (native and extension columns including Genre/Popularity/Plays/BPM/Key) sorts the **view only** without modifying the playlist; the sort pill is marked `(view only)`. Use **Make local copy** if you need a persistent, sortable owned copy.
 
 ## Example
 

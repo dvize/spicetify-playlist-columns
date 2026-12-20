@@ -1,10 +1,19 @@
 import React from "react";
 import ReactDOM from "react-dom";
-import { DiagnosticsModal } from "../components/DiagnosticsModal";
+import { FilterModal } from "../components/FilterModal";
 import { SettingsModal } from "../components/SettingsModal";
 import { loadSortForUri, saveSortForUri, SORT_LABELS } from "./constants";
+import {
+  EMPTY_FILTER,
+  isFilterActive,
+  loadFilterForUri,
+  matchesFilter,
+  normalizeFilter,
+  saveFilterForUri,
+  type PlaylistFilter,
+} from "./filters";
 import { collectDiagnostics } from "./diagnostics";
-import { auditTracklist, captureLayoutReport, downloadDebugFile } from "./layout-debug";
+import { auditTracklist } from "./layout-debug";
 import { debugLog } from "./debug";
 import { exportSortTrace, logSortTrace, summarizeUidOrder } from "./sort-debug";
 import { applyPlaylistContext, ensureTrackMetadata, getTrackCache } from "./metadata";
@@ -50,6 +59,17 @@ import {
   wireNativeHeaderSorting,
 } from "./tracklist";
 import { getInsertionAnchor } from "./grid";
+import {
+  clearFullItemsCache,
+  clearViewSortOrder,
+  getFullPlaylistItems,
+  getViewSortOrder,
+  hasViewFilter,
+  installViewSortPatcher,
+  invalidatePlaylistQuery,
+  setViewFilter,
+  setViewSortOrder,
+} from "./view-sort";
 
 export class PlaylistColumnsExtension {
   private currentSort: SortState | null = null;
@@ -57,6 +77,9 @@ export class PlaylistColumnsExtension {
   private playlistTracks = new Map<string, PlaylistTrackItem[]>();
   private sortInFlight = false;
   private processScheduled = new WeakMap<Element, number>();
+  private reorderChecks = new Map<string, CanReorderResult>();
+  private filterStates = new Map<string, { criteria: PlaylistFilter; matched: number; total: number }>();
+  private filterInFlight = false;
   private isUpdating = false;
   private globalObserver: MutationObserver | null = null;
   private rowObserver: IntersectionObserver | null = null;
@@ -64,6 +87,7 @@ export class PlaylistColumnsExtension {
   private lastGridKey = "";
 
   async start() {
+    installViewSortPatcher();
     this.watchNavigation();
     this.observeTracklists();
     this.injectToolbar();
@@ -71,12 +95,18 @@ export class PlaylistColumnsExtension {
     console.log("[Playlist Columns] Extension loaded");
   }
 
-  private camelotRank(meta: TrackMeta | undefined) {
-    const key = meta?.djKey;
+  private camelotRank(meta: TrackMeta | undefined, item?: PlaylistTrackItem) {
+    const itemKey = (item as { key?: { camelotKey?: unknown } } | undefined)?.key?.camelotKey;
+    const key = typeof itemKey === "string" ? itemKey : meta?.djKey;
     if (!key) return null;
     const match = key.match(/^(\d{1,2})([AB])$/);
     if (!match) return null;
     return Number(match[1]) * 10 + (match[2] === "B" ? 1 : 0);
+  }
+
+  private getItemBpm(meta: TrackMeta | undefined, item?: PlaylistTrackItem) {
+    const itemBpm = (item as { bpm?: unknown } | undefined)?.bpm;
+    return typeof itemBpm === "number" ? itemBpm : meta?.djBpm ?? null;
   }
 
   private getSortValue(meta: TrackMeta | undefined, column: SortColumn, item?: PlaylistTrackItem, row?: Element) {
@@ -85,14 +115,14 @@ export class PlaylistColumnsExtension {
         return (meta?.genres || []).join(", ").toLowerCase() || "";
       case "key": {
         // Key asc, then BPM asc (descending reverses both).
-        const rank = this.camelotRank(meta);
-        const bpm = meta?.djBpm ?? 999;
+        const rank = this.camelotRank(meta, item);
+        const bpm = this.getItemBpm(meta, item) ?? 999;
         return rank == null ? 90_000_000 + bpm : rank * 10_000 + bpm;
       }
       case "bpm": {
         // BPM asc, then key asc (descending reverses both).
-        const rank = this.camelotRank(meta);
-        const bpm = meta?.djBpm;
+        const rank = this.camelotRank(meta, item);
+        const bpm = this.getItemBpm(meta, item);
         return bpm == null ? 90_000_000 : Math.round(bpm) * 1_000 + (rank ?? 0);
       }
       case "popularity":
@@ -118,25 +148,87 @@ export class PlaylistColumnsExtension {
     }
   }
 
-  private blockSortIfNotEditable(uri: string, check: CanReorderResult, needsMove: boolean) {
-    if (check.allowed || !needsMove) return false;
+  private async applyViewSort(
+    uri: string,
+    column: SortColumn | null,
+    direction?: SortDirection,
+    opts?: { syncOnly?: boolean }
+  ) {
+    const syncOnly = Boolean(opts?.syncOnly);
+    if (!column) {
+      clearViewSortOrder(uri);
+      saveSortForUri(uri, null);
+      this.currentSort = null;
+      this.updateSortPill();
+      this.updateHeaderSortIndicatorsOnAll();
+      await invalidatePlaylistQuery(uri);
+      this.scrollTracklistToTop();
+      return;
+    }
 
-    logSortTrace("applySort.blocked", {
+    const dir = direction || "desc";
+    const label = SORT_LABELS[column] || column;
+    const full = await getFullPlaylistItems(uri, true);
+    const isTrack = (item: { uri?: string }) =>
+      Boolean(item.uri?.startsWith("spotify:track:") || item.uri?.startsWith("spotify:local:"));
+    const sortable = full.filter(isTrack) as PlaylistTrackItem[];
+    const trackUris = sortable.map((item) => item.uri).filter((u): u is string => Boolean(u));
+    await ensureTrackMetadata(trackUris);
+    applyPlaylistContext(sortable);
+
+    const sorted = sortPlaylistItems(
+      sortable,
+      column,
+      dir,
+      (meta, col, item) => this.getSortValue(meta, col, item),
+      getTrackCache()
+    );
+    const others = full.filter((item) => !isTrack(item));
+    const order = [...sorted, ...others];
+    const uids = order.map((item) => item.uid).filter((u): u is string => Boolean(u));
+    setViewSortOrder(uri, { column, direction: dir, uids });
+
+    this.currentSort = { column, direction: dir };
+    saveSortForUri(uri, this.currentSort);
+    logSortTrace("applyViewSort", {
       uri,
-      reason: check.reason,
-      editorial: check.editorial,
-      canEditItems: check.canEditItems,
-      isOwner: check.isOwner,
+      column,
+      direction: dir,
+      itemCount: sortable.length,
+      viewOnly: true,
     });
-    exportSortTrace({ auto: true, reason: `blocked_${check.reason}` });
+    if (!syncOnly) {
+      Spicetify.showNotification(`Playlist Columns: sorted view by ${label} (view only)`, false, 2500);
+    }
+    this.updateSortPill();
+    this.updateHeaderSortIndicatorsOnAll();
+    await invalidatePlaylistQuery(uri);
+    this.scrollTracklistToTop();
+    await new Promise((r) => setTimeout(r, 200));
+    await this.refreshAllTracklists("view-sort");
+  }
 
-    const message =
-      check.reason === "editorial"
-        ? "This playlist can’t be reordered (Spotify editorial playlist). Use a playlist you own."
-        : "This playlist can’t be reordered (no edit permission). Use a playlist you own.";
+  private scrollTracklistToTop() {
+    let el = document.querySelector(".main-trackList-indexable")?.parentElement || null;
+    while (el) {
+      const overflow = window.getComputedStyle(el).overflowY;
+      if ((overflow === "auto" || overflow === "scroll") && el.scrollHeight > el.clientHeight) {
+        el.scrollTop = 0;
+        return;
+      }
+      el = el.parentElement;
+    }
+  }
 
-    Spicetify.showNotification(`Playlist Columns: ${message}`, false, 6000);
-    return true;
+  private clearViewSortForNative(uri: string) {
+    if (!getViewSortOrder(uri)) return;
+    clearViewSortOrder(uri);
+    saveSortForUri(uri, null);
+    if (this.currentPlaylistUri === uri) {
+      this.currentSort = null;
+      this.updateSortPill();
+      this.updateHeaderSortIndicatorsOnAll();
+    }
   }
 
   private async finishReorder(uri: string, targetUris: string[]) {
@@ -157,7 +249,9 @@ export class PlaylistColumnsExtension {
 
     logSortTrace("finish.ok", { uri });
     this.playlistTracks.delete(uri);
+    clearFullItemsCache(uri);
     this.lastGridKey = "";
+    if (hasViewFilter(uri)) await invalidatePlaylistQuery(uri);
     this.updateSortPill();
     this.updateHeaderSortIndicatorsOnAll();
     await this.refreshAllTracklists("sort-apply");
@@ -229,6 +323,12 @@ export class PlaylistColumnsExtension {
       });
 
       const reorderCheck = await canReorderPlaylist(uri);
+      this.reorderChecks.set(uri, reorderCheck);
+
+      if (!reorderCheck.allowed) {
+        await this.applyViewSort(uri, column, direction, opts);
+        return;
+      }
 
       if (!column) {
         const items = await this.getFreshPlaylistTracks(uri);
@@ -236,7 +336,6 @@ export class PlaylistColumnsExtension {
         if (originalUris?.length) {
           const restored = orderItemsByUris(items, originalUris);
           if (!urisMatchOrder(items, originalUris)) {
-            if (this.blockSortIfNotEditable(uri, reorderCheck, true)) return;
             Spicetify.showNotification("Restoring playlist order…", false, 3000);
             await reorderPlaylistByUids(uri, restored);
             saveSortForUri(uri, null);
@@ -253,8 +352,6 @@ export class PlaylistColumnsExtension {
         this.updateHeaderSortIndicatorsOnAll();
         return;
       }
-
-      if (this.blockSortIfNotEditable(uri, reorderCheck, true)) return;
 
       const dir = direction || "desc";
       this.currentSort = { column, direction: dir };
@@ -387,7 +484,14 @@ export class PlaylistColumnsExtension {
     ).some((el) => !(el as HTMLElement).dataset.ptcWired);
 
     if (needsHeaderRebuild || needsNativeWire) {
-      wireNativeHeaderSorting(tracklist, this.cycleSort);
+      wireNativeHeaderSorting(tracklist, this.cycleSort, (el) => {
+        const currentUri = getCurrentUri();
+        const check = currentUri ? this.reorderChecks.get(currentUri) : null;
+        const nativeSortable = !!el.querySelector("button.main-trackList-sortable");
+        const pass = check?.allowed === false && nativeSortable;
+        if (pass && currentUri) this.clearViewSortForNative(currentUri);
+        return pass;
+      });
     }
 
     applyNativeColumnVisibility(tracklist);
@@ -561,7 +665,10 @@ export class PlaylistColumnsExtension {
     }
     const label = SORT_LABELS[this.currentSort.column] || this.currentSort.column;
     const arrow = this.currentSort.direction === "asc" ? "↑" : "↓";
-    pill.textContent = `Sorted by ${label} ${arrow} (click to clear)`;
+    const viewOnly = this.currentPlaylistUri
+      ? this.reorderChecks.get(this.currentPlaylistUri)?.allowed === false
+      : false;
+    pill.textContent = `Sorted by ${label} ${arrow}${viewOnly ? " (view only)" : ""} (click to clear)`;
     pill.style.display = "";
   }
 
@@ -583,41 +690,19 @@ export class PlaylistColumnsExtension {
       filterRow.appendChild(btn);
     }
 
-    if (!document.getElementById("ptc-debug-btn")) {
-      const debugBtn = document.createElement("button");
-      debugBtn.id = "ptc-debug-btn";
-      debugBtn.className = "ptc-toolbar-btn";
-      debugBtn.type = "button";
-      debugBtn.textContent = "Export debug";
-      debugBtn.title = "Download layout debug JSON (auto-downloads when scroll/sort breaks)";
-      debugBtn.addEventListener("click", () => {
-        const tracklist = document.querySelector(".main-trackList-indexable");
-        const report = captureLayoutReport(tracklist || document.body, "manual-export", this.currentSort?.column || null);
-        downloadDebugFile(report);
-      });
-      filterRow.appendChild(debugBtn);
-    }
+    ["ptc-debug-btn", "ptc-sort-trace-btn", "ptc-diag-btn"].forEach((id) => {
+      document.getElementById(id)?.remove();
+    });
 
-    if (!document.getElementById("ptc-sort-trace-btn")) {
-      const traceBtn = document.createElement("button");
-      traceBtn.id = "ptc-sort-trace-btn";
-      traceBtn.className = "ptc-toolbar-btn";
-      traceBtn.type = "button";
-      traceBtn.textContent = "Sort trace";
-      traceBtn.title = "Download sort debug trace (run npm run sort-log for live file)";
-      traceBtn.addEventListener("click", () => exportSortTrace({ reason: "manual" }));
-      filterRow.appendChild(traceBtn);
-    }
-
-    if (!document.getElementById("ptc-diag-btn")) {
-      const diagBtn = document.createElement("button");
-      diagBtn.id = "ptc-diag-btn";
-      diagBtn.className = "ptc-toolbar-btn";
-      diagBtn.type = "button";
-      diagBtn.textContent = "Diagnostics";
-      diagBtn.title = "Debug metadata without DevTools";
-      diagBtn.addEventListener("click", () => this.openDiagnosticsModal());
-      filterRow.appendChild(diagBtn);
+    if (!document.getElementById("ptc-filter-btn")) {
+      const filterBtn = document.createElement("button");
+      filterBtn.id = "ptc-filter-btn";
+      filterBtn.className = "ptc-toolbar-btn";
+      filterBtn.type = "button";
+      filterBtn.textContent = "Filter";
+      filterBtn.title = "Filter playlist view by BPM, key, popularity, plays, genre or text";
+      filterBtn.addEventListener("click", () => this.openFilterModal());
+      filterRow.appendChild(filterBtn);
     }
 
     if (!document.getElementById("ptc-sort-pill")) {
@@ -631,7 +716,20 @@ export class PlaylistColumnsExtension {
     }
 
     this.updateSortPill();
+    this.updateFilterButton();
     void this.updateCopyControls();
+  }
+
+  private updateFilterButton() {
+    const btn = document.getElementById("ptc-filter-btn") as HTMLButtonElement | null;
+    if (!btn) return;
+    const uri = this.currentPlaylistUri || getCurrentUri();
+    const state = uri ? this.filterStates.get(uri) : null;
+    btn.classList.toggle("ptc-filter-active", Boolean(state));
+    btn.textContent = state ? `Filter (${state.matched})` : "Filter";
+    btn.title = state
+      ? `Filter active: showing ${state.matched} of ${state.total} tracks — click to edit`
+      : "Filter playlist view by BPM, key, popularity, plays, genre or text";
   }
 
   private toolbarButton(text: string, title: string) {
@@ -679,6 +777,7 @@ export class PlaylistColumnsExtension {
     }
 
     const check = await canReorderPlaylist(uri);
+    this.reorderChecks.set(uri, check);
     if (check.allowed) return;
 
     const btn = this.toolbarButton(
@@ -753,17 +852,106 @@ export class PlaylistColumnsExtension {
     }
   }
 
-  private openDiagnosticsModal() {
-    let root = document.getElementById("ptc-diagnostics-root");
+  private async applyFilter(
+    uri: string,
+    input: PlaylistFilter | null,
+    opts?: { syncOnly?: boolean }
+  ) {
+    if (this.filterInFlight) return;
+    this.filterInFlight = true;
+    const syncOnly = Boolean(opts?.syncOnly);
+
+    try {
+      const filter = input ? normalizeFilter(input) : null;
+      if (!filter || !isFilterActive(filter)) {
+        setViewFilter(uri, null);
+        saveFilterForUri(uri, null);
+        this.filterStates.delete(uri);
+        if (this.currentPlaylistUri === uri) this.updateFilterButton();
+        debugLog("filter cleared");
+        await invalidatePlaylistQuery(uri);
+        this.scrollTracklistToTop();
+        await new Promise((r) => setTimeout(r, 150));
+        await this.refreshAllTracklists("filter-clear");
+        return;
+      }
+
+      if (!syncOnly) {
+        Spicetify.showNotification("Playlist Columns: filtering playlist view…", false, 2000);
+      }
+
+      const full = await getFullPlaylistItems(uri, true);
+      const tracks = full.filter(
+        (item) => item.uri?.startsWith("spotify:track:") || item.uri?.startsWith("spotify:local:")
+      ) as PlaylistTrackItem[];
+      const trackUris = tracks.map((t) => t.uri).filter((u): u is string => Boolean(u));
+      await ensureTrackMetadata(trackUris);
+      applyPlaylistContext(tracks);
+      const cache = getTrackCache();
+
+      const matchedUids: string[] = [];
+      for (const item of full) {
+        if (!item.uid) continue;
+        const meta = item.uri ? cache.get(item.uri) : undefined;
+        if (matchesFilter(meta, item, filter)) matchedUids.push(item.uid);
+      }
+
+      setViewFilter(uri, matchedUids);
+      saveFilterForUri(uri, filter);
+      this.filterStates.set(uri, {
+        criteria: filter,
+        matched: matchedUids.length,
+        total: full.length,
+      });
+      debugLog(`filter applied: ${matchedUids.length}/${full.length}`);
+      if (!syncOnly) {
+        Spicetify.showNotification(
+          `Playlist Columns: ${matchedUids.length} of ${full.length} tracks match`,
+          false,
+          3000
+        );
+      }
+
+      if (this.currentPlaylistUri === uri) this.updateFilterButton();
+      await invalidatePlaylistQuery(uri);
+      this.scrollTracklistToTop();
+      await new Promise((r) => setTimeout(r, 200));
+      await this.refreshAllTracklists("filter-apply");
+    } catch (e) {
+      console.warn("[Playlist Columns] Filter failed", e);
+      if (!syncOnly) {
+        Spicetify.showNotification("Playlist Columns: filter failed", true, 5000);
+      }
+      debugLog(`filter failed: ${e}`);
+    } finally {
+      this.filterInFlight = false;
+    }
+  }
+
+  private openFilterModal() {
+    const uri = this.currentPlaylistUri || getCurrentUri();
+    if (!uri) return;
+    let root = document.getElementById("ptc-filter-root");
     if (!root) {
       root = document.createElement("div");
-      root.id = "ptc-diagnostics-root";
+      root.id = "ptc-filter-root";
       document.body.appendChild(root);
     }
-
+    const initial = this.filterStates.get(uri)?.criteria || loadFilterForUri(uri) || EMPTY_FILTER;
     const close = () => ReactDOM.unmountComponentAtNode(root!);
-
-    ReactDOM.render(React.createElement(DiagnosticsModal, { onClose: close }), root);
+    ReactDOM.render(
+      React.createElement(FilterModal, {
+        initial: structuredClone(initial),
+        onSave: (filter: PlaylistFilter) => {
+          void this.applyFilter(uri, filter);
+        },
+        onClear: () => {
+          void this.applyFilter(uri, null);
+        },
+        onClose: close,
+      }),
+      root
+    );
   }
 
   private openSettingsModal() {
@@ -795,12 +983,22 @@ export class PlaylistColumnsExtension {
 
   private async getFreshPlaylistTracks(uri: string) {
     this.playlistTracks.delete(uri);
-    return this.getPlaylistTracks(uri);
+    return this.getPlaylistTracks(uri, true);
   }
 
-  private async getPlaylistTracks(uri: string) {
-    if (this.playlistTracks.has(uri)) return this.playlistTracks.get(uri)!;
-    const tracks = await loadPlaylistTracks(uri);
+  private async getPlaylistTracks(uri: string, force = false) {
+    if (!force && this.playlistTracks.has(uri)) return this.playlistTracks.get(uri)!;
+    let tracks: PlaylistTrackItem[];
+    if (uri.startsWith("spotify:playlist:")) {
+      const full = await getFullPlaylistItems(uri, force);
+      tracks = full
+        .filter(
+          (item) => item.uri?.startsWith("spotify:track:") || item.uri?.startsWith("spotify:local:")
+        )
+        .map((item) => ({ uri: item.uri, uid: item.uid, addedAt: item.addedAt }));
+    } else {
+      tracks = await loadPlaylistTracks(uri);
+    }
     applyPlaylistContext(tracks);
     this.playlistTracks.set(uri, tracks);
     return tracks;
@@ -817,6 +1015,7 @@ export class PlaylistColumnsExtension {
     this.currentPlaylistUri = uri;
     this.playlistTracks.delete(uri);
     this.lastGridKey = "";
+    this.reorderChecks.set(uri, await canReorderPlaylist(uri));
     const settings = getSettings();
     const saved = loadSortForUri(uri);
     if (saved?.column) {
@@ -828,6 +1027,14 @@ export class PlaylistColumnsExtension {
       });
     } else {
       this.currentSort = null;
+    }
+    const savedFilter = loadFilterForUri(uri);
+    if (savedFilter) {
+      await this.applyFilter(uri, savedFilter, { syncOnly: true });
+    } else {
+      setViewFilter(uri, null);
+      this.filterStates.delete(uri);
+      this.updateFilterButton();
     }
     this.injectToolbar();
     void this.prefetchPlaylistMetadata();
@@ -845,7 +1052,7 @@ export class PlaylistColumnsExtension {
         (snapshot.probe.popularity == null && snapshot.probe.plays == null && snapshot.probe.genres === 0));
     if (empty) {
       Spicetify.showNotification(
-        "Playlist Columns: metadata empty — click Diagnostics in the toolbar",
+        "Playlist Columns: metadata empty — reload Spotify or check DevTools console",
         false,
         6000
       );
