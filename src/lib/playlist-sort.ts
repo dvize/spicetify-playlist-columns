@@ -7,6 +7,8 @@ export interface PlaylistTrackItem {
   uri?: string;
   uid?: string;
   addedAt?: string;
+  bpm?: number;
+  key?: { camelotKey?: string } | null;
 }
 
 const ORIGINAL_ORDER_PREFIX = "ptc:original-uris:";

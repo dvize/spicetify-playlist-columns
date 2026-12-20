@@ -254,6 +254,7 @@ export class PlaylistColumnsExtension {
     if (hasViewFilter(uri)) await invalidatePlaylistQuery(uri);
     this.updateSortPill();
     this.updateHeaderSortIndicatorsOnAll();
+    this.scrollTracklistToTop();
     await this.refreshAllTracklists("sort-apply");
     return true;
   }
@@ -1009,7 +1010,13 @@ export class PlaylistColumnsExtension {
         .filter(
           (item) => item.uri?.startsWith("spotify:track:") || item.uri?.startsWith("spotify:local:")
         )
-        .map((item) => ({ uri: item.uri, uid: item.uid, addedAt: item.addedAt }));
+        .map((item) => ({
+          uri: item.uri,
+          uid: item.uid,
+          addedAt: item.addedAt,
+          bpm: typeof item.bpm === "number" ? item.bpm : undefined,
+          key: (item.key as { camelotKey?: string } | null | undefined) ?? undefined,
+        }));
     } else {
       tracks = await loadPlaylistTracks(uri);
     }
