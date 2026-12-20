@@ -37,7 +37,7 @@ Playlist view with **Genre**, **Popularity**, **Plays**, and native **BPM / Key 
 | Spotify editorial (`37i9dQZF1…`) / Spotify-owned / non-editable | Sorts the **view only** for every column (native and extension columns). Playlist is not modified. Pill shows `(view only)`. Native sortable headers (Title, Date added, etc.) pass through to Spotify’s view sort. |
 | Native Spotify sortable headers | Pass through to Spotify’s own sort on non-editable playlists |
 
-On editorial / non-editable playlists, **Make local copy** copies the playlist to your library as an owned copy if you want a persistent, sortable playlist.
+On editorial / non-editable playlists, **Make local copy** copies the tracks into your library as an owned copy. It respects the current view: with a filter active it copies only the matching tracks (button shows the count), and it keeps the current view sort order. **Restore source** / **Update from source** use the source playlist’s current view order and filter too.
 
 ## Filter behavior
 
@@ -137,7 +137,7 @@ The extension file is always named **`playlist-columns.js`** in Spicetify’s Ex
 4. The green **Sorted by …** pill shows the active sort; click it to clear.
 5. Click **Filter** to open filter criteria. Set ranges/fields and click **Apply filter**.
 6. Active filter shows **Filter (n)**. Click it to edit criteria or use **Clear filter** to remove it.
-7. **Make local copy** on a non-editable playlist creates an owned copy and navigates to it. On a local copy, **Restore source** rewrites the copy in the source playlist’s current order.
+7. **Make local copy** on a non-editable playlist creates an owned copy from the current visible view (active filter applied; button shows matched count) and navigates to it. On a local copy, **Restore source** rewrites the copy from the source playlist’s current view order and filter.
 
 ## Data sources
 

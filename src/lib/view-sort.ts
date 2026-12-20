@@ -189,6 +189,20 @@ async function transformViewItems(
   return full;
 }
 
+/** Current visible view items: active view sort order + active filter (or raw list). */
+export async function getCurrentViewItems(uri: string, force = false): Promise<HydratedListTrack[]> {
+  const c = controller();
+  const order = c.orders.get(uri);
+  const filterUids = c.filters.get(uri);
+  const full = await getFullPlaylistItems(uri, force);
+  let items = order ? applyViewOrder(full, order.uids) : full;
+  if (filterUids !== undefined) {
+    const allowed = new Set(filterUids);
+    items = items.filter((item) => Boolean(item.uid && allowed.has(item.uid)));
+  }
+  return items;
+}
+
 export function setViewSortOrder(uri: string, order: ViewSortOrder) {
   controller().orders.set(uri, order);
 }

@@ -759,7 +759,7 @@ export class PlaylistColumnsExtension {
     if (record) {
       const btn = this.toolbarButton(
         "Restore source",
-        `Rewrite this local copy in the order of "${record.sourceName}"`
+        `Rewrite this local copy from "${record.sourceName}" using its current view order and filters`
       );
       btn.addEventListener("click", () => void this.restoreCopy(uri, btn));
       bar.appendChild(btn);
@@ -770,7 +770,7 @@ export class PlaylistColumnsExtension {
         if (state.changed) {
           btn.textContent = `Update from source (${state.sourceCount})`;
           btn.classList.add("ptc-copy-changed");
-          btn.title = `"${record.sourceName}" changed on Spotify — click to rewrite this copy in the new source order`;
+          btn.title = `"${record.sourceName}" view changed — click to rewrite this copy from its current view order and filters`;
         }
       });
       return;
@@ -780,10 +780,12 @@ export class PlaylistColumnsExtension {
     this.reorderChecks.set(uri, check);
     if (check.allowed) return;
 
-    const btn = this.toolbarButton(
-      "Make local copy",
-      "Copy this playlist into your library so it can be sorted, keeping a link to the original"
-    );
+    const filterState = this.filterStates.get(uri);
+    const copyLabel = filterState ? `Make local copy (${filterState.matched})` : "Make local copy";
+    const copyTitle = filterState
+      ? `Copy the ${filterState.matched} tracks matching the current filter into your library as an owned playlist`
+      : "Copy this playlist into your library so it can be sorted, keeping a link to the original";
+    const btn = this.toolbarButton(copyLabel, copyTitle);
     btn.addEventListener("click", () => void this.createCopy(uri, btn));
     bar.appendChild(btn);
   }
@@ -796,7 +798,13 @@ export class PlaylistColumnsExtension {
       const result = await createLocalCopy(uri);
       if (!result) {
         btn.textContent = "Make local copy";
-        Spicetify.showNotification("Playlist Columns: could not create a local copy", true, 5000);
+        Spicetify.showNotification(
+          this.filterStates.has(uri)
+            ? "Playlist Columns: no tracks match the current filter"
+            : "Playlist Columns: could not create a local copy",
+          true,
+          5000
+        );
         return;
       }
       Spicetify.showNotification(`Local copy ready — ${result.count} tracks`, false, 4000);
@@ -867,7 +875,10 @@ export class PlaylistColumnsExtension {
         setViewFilter(uri, null);
         saveFilterForUri(uri, null);
         this.filterStates.delete(uri);
-        if (this.currentPlaylistUri === uri) this.updateFilterButton();
+        if (this.currentPlaylistUri === uri) {
+          this.updateFilterButton();
+          void this.updateCopyControls();
+        }
         debugLog("filter cleared");
         await invalidatePlaylistQuery(uri);
         this.scrollTracklistToTop();
@@ -912,7 +923,10 @@ export class PlaylistColumnsExtension {
         );
       }
 
-      if (this.currentPlaylistUri === uri) this.updateFilterButton();
+      if (this.currentPlaylistUri === uri) {
+        this.updateFilterButton();
+        void this.updateCopyControls();
+      }
       await invalidatePlaylistQuery(uri);
       this.scrollTracklistToTop();
       await new Promise((r) => setTimeout(r, 200));

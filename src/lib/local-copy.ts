@@ -6,7 +6,7 @@
  * you when Spotify changed the original and rewrite the copy back to it.
  */
 
-import { fetchRawPlaylistContents } from "./view-sort";
+import { fetchRawPlaylistContents, getCurrentViewItems } from "./view-sort";
 
 const COPIES_KEY = "ptc:local-copies";
 const PAGE = 100;
@@ -85,6 +85,11 @@ export async function fetchPlaylistUris(uri: string) {
   return (await fetchPlaylistItems(uri)).map((item) => item.uri as string);
 }
 
+/** Source URIs in the current visible view order, respecting active sort + filter. */
+async function fetchSourceViewUris(uri: string) {
+  return (await getCurrentViewItems(uri)).map((item) => item.uri).filter((u): u is string => Boolean(u));
+}
+
 async function addAll(playlistUri: string, uris: string[]) {
   for (let i = 0; i < uris.length; i += PAGE) {
     await Spicetify.Platform.PlaylistAPI.add(playlistUri, uris.slice(i, i + PAGE), {});
@@ -123,7 +128,7 @@ export async function createLocalCopy(sourceUri: string): Promise<CreatedCopy | 
     }
   }
 
-  const [sourceName, uris] = await Promise.all([getPlaylistName(sourceUri), fetchPlaylistUris(sourceUri)]);
+  const [sourceName, uris] = await Promise.all([getPlaylistName(sourceUri), fetchSourceViewUris(sourceUri)]);
   if (!uris.length) return null;
 
   const copyUri = (await Spicetify.Platform.RootlistAPI.createPlaylist(`${sourceName} (local copy)`, {})) as
@@ -161,7 +166,7 @@ export async function checkCopyState(copyUri: string): Promise<CopyState | null>
   if (!record) return null;
   let sourceUris: string[] = [];
   try {
-    sourceUris = await fetchPlaylistUris(record.sourceUri);
+    sourceUris = await fetchSourceViewUris(record.sourceUri);
   } catch {
     return null;
   }
@@ -181,7 +186,7 @@ export async function restoreCopyFromSource(copyUri: string): Promise<RestoreRes
   const record = getCopyRecord(copyUri);
   if (!record) return null;
 
-  const sourceUris = await fetchPlaylistUris(record.sourceUri);
+  const sourceUris = await fetchSourceViewUris(record.sourceUri);
   if (!sourceUris.length) return null;
 
   const currentUris = await fetchPlaylistUris(copyUri);
